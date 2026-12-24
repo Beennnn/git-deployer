@@ -569,6 +569,11 @@ maybe_restart() {
 # ligne (l'ordre est conservé). Sur une ligne trouvée $1 est le SHA du blob, sur une ligne
 # absente c'est « <rev>:<path> » suivi de « missing » — la comparaison au hash ne peut donc
 # pas se tromper de colonne.
+#
+# awk lit TOUTE l'entrée, même après avoir trouvé. Un `exit` à la première correspondance
+# ferme le tuyau pendant que `cat-file` écrit encore : il meurt en SIGPIPE (code 141),
+# `pipefail` rend la fonction fausse, et l'appelant jette un commit pourtant trouvé. Vécu le
+# 2026-12-24 : 3 fichiers connus de git annoncés « modifiés en live », 13 fichiers bloqués.
 find_known_commit() {
   local tip="$1" path="$2" live="$3" h
   h="$(git -C "$WORK_DIR" hash-object "$live" 2>/dev/null)" || return 1
@@ -576,7 +581,7 @@ find_known_commit() {
   git -C "$WORK_DIR" rev-list -n "$KNOWN_DEPTH" "$tip" > "$TMP/revs" 2>/dev/null || return 1
   sed "s|\$|:${path}|" "$TMP/revs" \
     | git -C "$WORK_DIR" cat-file --batch-check 2>/dev/null \
-    | awk -v h="$h" 'NR==FNR { c[FNR]=$0; next } $1==h { print c[FNR]; exit }' "$TMP/revs" -
+    | awk -v h="$h" 'NR==FNR { c[FNR]=$0; next } $1==h && !vu { print c[FNR]; vu=1 }' "$TMP/revs" -
 }
 
 # restore_applied — remet /config exactement dans l'état d'avant la boucle d'écriture, à
