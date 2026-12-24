@@ -38,3 +38,5 @@ jobs:
         run: bash tests/test_secret_indirection.sh
       - name: rechargement ciblé + étranglement du backup complet
         run: bash tests/test_targeted_reload.sh
+      - name: version connue de git reconnue malgré pipefail
+        run: bash tests/test_version_connue.sh
