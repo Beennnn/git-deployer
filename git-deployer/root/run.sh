@@ -421,13 +421,17 @@ probe_run_now() {
 # le process n'est jamais tué, donc ni le marqueur ni /data/repo ne bougent.
 #
 # Effet de bord bienvenu : un SIGTERM (arrêt, mise à jour de l'add-on) est traité en
-# ≤ RUN_NOW_POLL secondes au lieu d'attendre la fin d'un sleep de 900 s — bash n'exécute un
-# trap qu'entre deux commandes, jamais pendant.
+# tout de suite. bash n'exécute un trap qu'entre deux commandes, SAUF pendant `wait`, qu'un
+# signal interrompt : d'où le sleep en tâche de fond. Un sleep direct de RUN_NOW_POLL (15 s)
+# dépassait le délai de grâce de Docker (10 s), donc l'add-on pouvait être tué (SIGKILL).
+SLEEP_PID=""
 wait_or_trigger() {
   local left="$1" step
   while [ "$left" -gt 0 ]; do
     step=$(( left < RUN_NOW_POLL ? left : RUN_NOW_POLL ))
-    sleep "$step"
+    sleep "$step" & SLEEP_PID=$!
+    wait "$SLEEP_PID"
+    SLEEP_PID=""
     left=$(( left - step ))
     if run_now_requested; then return 1; fi
   done
@@ -788,7 +792,10 @@ on_signal() {
     restore_applied
     write_status ROLLBACK "" "passe interrompue par un arrêt de l'add-on — fichiers remis en état"
   fi
-  exit 143
+  if [ -n "$SLEEP_PID" ]; then kill "$SLEEP_PID" 2>/dev/null || true; fi
+  # 0 et non 143 : un arrêt demandé et traité n'est pas une panne. Le Superviseur classe tout
+  # code non nul en « erreur » et signale 143 comme un SIGTERM ignoré.
+  exit 0
 }
 trap on_signal TERM INT
 
